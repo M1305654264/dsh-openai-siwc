@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "ChatGPT sign-in (SIWC)",
+    "description": "Adds a minimal Settings → ChatGPT sign-in page using OpenAI’s official open-source SIWC flow. Stores the OAuth grant in DSH’s credential store for its existing OpenAI provider, without Codex, extra subscriptions, automatic updates, or a second inference stack. Requires an eligible ChatGPT account; actual model access is not guaranteed."
+  }
+}

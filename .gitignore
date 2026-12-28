@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Local environment, credentials, and DSH data
+.env
+.env.*
+!.env.example
+*.local
+.credentials.yaml
+.dsh/
+.DSH_HOME/
+
+# Test output and logs
+coverage/
+.nyc_output/
+*.log
+
+# Packaged artifacts
+*.tgz
+*.zip
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

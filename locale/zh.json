@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "ChatGPT 登录（SIWC）",
+    "description": "在“设置 → ChatGPT 登录”中提供 OpenAI 官方开源 SIWC 登录。授权写入 DSH 凭据库并供现有 OpenAI 提供商使用；不含 Codex、其他订阅线路、自动更新或第二套推理实现。账号须具备套餐使用资格，实际模型权限不保证。"
+  }
+}

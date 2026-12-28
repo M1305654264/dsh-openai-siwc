@@ -1,0 +1,62 @@
+{
+  "name": "@local/dsh-openai-siwc",
+  "version": "0.1.0",
+  "description": "Minimal Sign in with ChatGPT support for the existing DSH OpenAI provider.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "openai",
+    "chatgpt",
+    "siwc",
+    "oauth"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "oauth.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE",
+    "icon.svg",
+    "tests"
+  ],
+  "scripts": {
+    "test": "node --experimental-loader ./tests/loader.mjs tests/run.mjs",
+    "check": "node --check index.js && node --check oauth.js && node --check client.js"
+  },
+  "engines": {
+    "node": ">=24.22.3",
+    "dsh": "0.4.0-rc.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-credentials": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-host-webserver": "0.4.0-rc.1",
+    "@earendil-works/pi-ai": "1.11.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  }
+}
