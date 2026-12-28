@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import net from 'node:net'
+import { readFileSync } from 'node:fs'
+import { parseEnv } from 'node:util'
 import { createSplitProxy, logFileFromArgs, parseAllowedHosts, parseUpstream, resolveConfig } from '../server.mjs'
 
 function track(server, sockets = new Set()) {
@@ -108,6 +110,31 @@ test('configuration defaults and validation', () => {
   assert.equal(logFileFromArgs(['--log-file', 'proxy.log'], {}), 'proxy.log')
   assert.equal(logFileFromArgs([], { DSH_OPENAI_ROUTE_PROXY_LOG_FILE: 'env.log' }), 'env.log')
   assert.throws(() => logFileFromArgs(['--log-file'], {}), /requires a path/)
+})
+
+test('both setup guides use only supported home proxy keys and match router defaults', () => {
+  const { port, upstream } = resolveConfig({})
+  assert.deepEqual(upstream, { host: '127.0.0.1', port: 7890 })
+  const url = `http://127.0.0.1:${port}`
+  for (const name of ['README.md', 'README.en.md']) {
+    const text = readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
+    const examples = [...text.matchAll(/```dotenv\r?\n([\s\S]*?)```/g)]
+    assert.equal(examples.length, 1, name)
+    assert.deepEqual(parseEnv(examples[0][1]), { HTTP_PROXY: url, HTTPS_PROXY: url }, name)
+  }
+})
+
+test('custom settings remain available through the launching environment', () => {
+  const config = resolveConfig({
+    DSH_OPENAI_ROUTE_PROXY_UPSTREAM: 'http://127.0.0.1:8080',
+    DSH_OPENAI_ROUTE_PROXY_PORT: '17891',
+    DSH_OPENAI_ROUTE_PROXY_HOSTS: 'api.openai.com',
+    DSH_OPENAI_ROUTE_PROXY_DEBUG: '1',
+  })
+  assert.equal(config.upstream.port, 8080)
+  assert.equal(config.port, 17891)
+  assert.deepEqual([...config.allowedHosts], ['api.openai.com'])
+  assert.equal(config.debug, true)
 })
 
 test('ONLY allowlisted OpenAI hosts use the upstream proxy; other hosts connect directly', async () => {

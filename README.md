@@ -27,6 +27,8 @@
 
 ## 代理配置
 
+> **旧版配置修正：** 若照旧说明配置后 DSH 无法启动，请先从用户级 `.env` 中删除或注释所有 `DSH_OPENAI_ROUTE_PROXY_` 开头的行，再启动 DSH。改成 `0` 也无效。默认端口只需保留 `HTTP_PROXY` 和 `HTTPS_PROXY` 两项代理设置。
+
 DSH 的代理环境变量按进程生效，不能直接为单个模型选择代理。只想让 OpenAI 走代理、其他模型直连？选 A。已有代理能满足需求？选 B。`route-proxy` 是独立的可选插件，不会随登录插件自动启用。
 
 **A · 只转发 OpenAI（可选）** 在 **插件 → 添加插件** 里另选仓库内的 `route-proxy` 文件夹，按[分流插件四步配置](route-proxy/README.md)操作。它随 DSH 启停，默认把 `auth.openai.com` 和 `api.openai.com` 交给你已有的 HTTP 上游代理，其他目标直连。它不提供上游服务。完成后直接回到登录步骤。

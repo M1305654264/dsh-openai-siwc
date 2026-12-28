@@ -27,6 +27,8 @@ You need DSH `0.4.0-rc.1`, Node.js `>=24.22.3` and a ChatGPT account that allows
 
 ## Proxy setup
 
+> **Correction for earlier instructions:** If DSH fails to start, remove or comment out every `DSH_OPENAI_ROUTE_PROXY_` entry in the user-level `.env` before relaunching. Setting a value to `0` does not help. With the default ports, the only proxy settings needed there are `HTTP_PROXY` and `HTTPS_PROXY`.
+
 DSH’s proxy environment variables apply to the whole process, not to individual models. Want only OpenAI traffic to use the proxy while other models connect directly? Choose A. If your existing proxy already meets your needs, choose B. The separate `route-proxy` plugin is optional and does not start when you enable the sign-in plugin.
 
 **A · Route only OpenAI through a proxy (optional).** In **Plugins → Add plugin**, select the `route-proxy` folder inside this repository and follow the [four-step routing guide](route-proxy/README.en.md). The router starts and stops with DSH. By default, it forwards `auth.openai.com` and `api.openai.com` to your existing HTTP proxy and connects directly to other destinations. It does not provide an upstream proxy. When done, return to the sign-in step.
