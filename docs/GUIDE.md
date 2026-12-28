@@ -1,6 +1,6 @@
 # 登录排错与开发 / Troubleshooting and development
 
-[中文](#中文) · [English](#english) · [README](../README.md) · [安全 / Security](../SECURITY.md)
+[中文](#中文) · [English](#english) · [中文首页](../README.md) · [English README](../README.en.md) · [安全 / Security](../SECURITY.md)
 
 ## 中文
 
@@ -21,7 +21,7 @@
 | 已登录但模型不可用 | 确认已添加提供商并手动选中模型。**刷新状态** 只重读本地状态，不测试推理或查询额度。检查账号权限与当期用量。 |
 | 浏览器成功但换码报 403 | 浏览器和 DSH Host 各自联网。检查 Host 网络及 OpenAI 服务地区要求。若报 `unsupported_country_region_territory`，请确认所在地受支持。 |
 
-DSH Host 从启动环境或 `$DSH_HOME/.env` 读取代理设置。`HTTP_PROXY`、`HTTPS_PROXY` 是进程级设置，也会影响其他请求。使用 HTTP(S) 代理时，可设 `NO_PROXY=127.0.0.1,localhost,::1` 保留本地回调。不要依赖浏览器代理、SOCKS 或 PAC。修改后完全退出并重启 DSH，再发起新登录。
+参见[代理配置与分流](../README.md#代理配置)。DSH 默认直连本机回环地址，不必为回调单独设置 `NO_PROXY`。启动的工具可能继承代理环境变量，避免在 URL 中写入密码或公开完整环境输出。
 
 ### 开发
 
@@ -46,7 +46,7 @@ The `openai` route requires `openai-responses` and the official `https://api.ope
 | Signed in but model unavailable | Confirm that you added the provider and selected a model. **Refresh status** only rereads local state; it doesn’t test inference or check usage. Check account access and usage limits. |
 | Browser succeeds but exchange returns 403 | The browser and DSH Host connect separately. Check Host connectivity and OpenAI availability in your region, especially for `unsupported_country_region_territory`. |
 
-DSH Host reads proxy settings at launch from its environment or `$DSH_HOME/.env`. `HTTP_PROXY` and `HTTPS_PROXY` affect the whole process, including unrelated requests. For an HTTP(S) proxy, use `NO_PROXY=127.0.0.1,localhost,::1` to keep callbacks local. Don’t rely on browser settings, SOCKS or PAC. Fully quit and restart DSH after changes, then start a fresh sign-in.
+See [proxy setup and routing](../README.en.md#proxy-setup). DSH already bypasses loopback; `NO_PROXY` is not required for the callback. Child tools may inherit proxy variables, so avoid passwords in URLs and never share full environment dumps.
 
 ### Development
 
