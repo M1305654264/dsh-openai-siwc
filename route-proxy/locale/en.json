@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenAI route proxy",
+    "description": "Runs a loopback proxy with DSH. Only auth.openai.com and api.openai.com connections use the configured upstream HTTP proxy; every other request connects directly."
+  }
+}

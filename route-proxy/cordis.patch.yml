@@ -1,0 +1,3 @@
+- insert:
+    - id: openai-route-proxy
+      name: '@local/dsh-openai-route-proxy'

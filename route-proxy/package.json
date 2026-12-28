@@ -1,0 +1,40 @@
+{
+  "name": "@local/dsh-openai-route-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH Host plugin that sends only OpenAI connections through the configured upstream HTTP proxy and connects everything else directly.",
+  "exports": {
+    ".": "./index.js",
+    "./server": "./server.mjs",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "server.mjs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.en.md",
+    "LICENSE",
+    "test"
+  ],
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test/server.test.mjs",
+    "check": "node --check index.js && node --check server.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.22.3",
+    "dsh": "0.4.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

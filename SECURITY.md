@@ -12,6 +12,8 @@
 
 ### 本地数据与信任边界
 
+可选分流器仅监听本机回环地址，但其他本机进程也能使用它。它按域名决定走上游还是直连，不是防火墙。HTTPS 使用 CONNECT 隧道，不解密 TLS；普通 HTTP 不加密。启动、报错或调试日志可能包含主机名与端口，分享前请脱敏。不要公开代理地址、认证信息或网络配置。
+
 插件没有遥测。安装标识、应用注册和 OpenAI 授权分别存入 DSH 凭据库的 `openai-siwc/installation`、`openai-siwc/registration`、`llm-pi-ai/openai`，不写入插件目录。设置页不接收长期访问令牌或刷新令牌。删除本地授权不等于撤销 OpenAI 服务端授权。
 
 登录使用 PKCE（S256），检查 `state`、回调路径、手动回调来源和客户端 ID 绑定。插件只要求返回 ID token，不保存它，也不校验其签名、签发方、受众或 nonce。请勿将插件状态作为用户身份凭证。
@@ -19,6 +21,8 @@
 ## English
 
 ### Local data and trust boundaries
+
+The optional router binds to loopback, but other local processes can use it. Its host list selects routes, not access permissions. HTTPS uses CONNECT without TLS interception; plain HTTP is unencrypted. Startup, error and debug logs can include hostnames and ports. Redact them and never publish private proxy addresses, credentials or network configuration.
 
 The plugin has no telemetry. DSH stores the installation ID, app registration and OpenAI grant under `openai-siwc/installation`, `openai-siwc/registration` and `llm-pi-ai/openai` respectively, outside the plugin directory. The settings page never receives long-lived access or refresh tokens. Deleting a local grant does not revoke access at OpenAI.
 

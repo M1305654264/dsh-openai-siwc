@@ -30,6 +30,7 @@
     "README.md",
     "README.en.md",
     "docs",
+    "route-proxy",
     "SECURITY.md",
     "LICENSE",
     "icon.svg",

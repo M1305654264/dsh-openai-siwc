@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenAI 分流代理",
+    "description": "随 DSH 启动的本机回环代理。只把 auth.openai.com 和 api.openai.com 的连接转发给上游 HTTP 代理，其余请求直接连接。"
+  }
+}
