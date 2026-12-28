@@ -28,6 +28,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "README.md",
+    "docs",
     "SECURITY.md",
     "LICENSE",
     "icon.svg",
