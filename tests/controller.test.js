@@ -267,6 +267,7 @@ test('apply registers only authenticated settings routes and cleans them up', ()
     '/api/dsh-openai-siwc/configure-openai',
     '/api/dsh-openai-siwc/login',
     '/api/dsh-openai-siwc/logout',
+    '/api/dsh-openai-siwc/network',
     '/api/dsh-openai-siwc/reset-registration',
     '/api/dsh-openai-siwc/status',
   ])

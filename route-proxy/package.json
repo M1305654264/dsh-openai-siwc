@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-openai-route-proxy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "DSH Host plugin that sends only OpenAI connections through the configured upstream HTTP proxy and connects everything else directly.",

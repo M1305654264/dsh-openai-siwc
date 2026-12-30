@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-openai-siwc",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Minimal Sign in with ChatGPT support for the existing DSH OpenAI provider.",
   "private": true,
   "type": "module",
@@ -24,6 +24,8 @@
   "files": [
     "index.js",
     "oauth.js",
+    "network.js",
+    "tools/diagnose-network.mjs",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
@@ -38,7 +40,7 @@
   ],
   "scripts": {
     "test": "node --experimental-loader ./tests/loader.mjs tests/run.mjs",
-    "check": "node --check index.js && node --check oauth.js && node --check client.js"
+    "check": "node --check index.js && node --check oauth.js && node --check client.js && node --check network.js && node --check tools/diagnose-network.mjs"
   },
   "engines": {
     "node": ">=24.22.3",
@@ -47,6 +49,7 @@
   "peerDependencies": {
     "@deepseek-ai/dsh-credentials": "0.4.0-rc.1",
     "@deepseek-ai/dsh-host-webserver": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-http-proxy": "0.4.0-rc.1",
     "@earendil-works/pi-ai": "1.11.0"
   },
   "dsh": {

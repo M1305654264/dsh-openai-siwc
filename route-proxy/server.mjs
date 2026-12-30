@@ -10,7 +10,15 @@ const DEFAULT_UPSTREAM = 'http://127.0.0.1:7890'
 const DEFAULT_HOSTS = 'auth.openai.com,api.openai.com'
 const MAX_UPSTREAM_HEADER_BYTES = 64 * 1024
 const HANDSHAKE_TIMEOUT_MS = 30_000
+const CONNECT_RETRY_MS = 150
+const TRANSIENT = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT'])
+const SAFE_CODES = new Set([...TRANSIENT, 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EACCES'])
 const HOST_CHARS = /^[a-z0-9._:-]+$/i
+
+// Never include untrusted exception messages, addresses or raw headers in logs.
+function safeCode(error) {
+  return SAFE_CODES.has(error?.code) ? error.code : 'NETWORK_ERROR'
+}
 
 /** Parse the exact host names whose connections go through the upstream proxy. */
 export function parseAllowedHosts(value) {
@@ -20,7 +28,7 @@ export function parseAllowedHosts(value) {
     const host = String(raw).trim().toLowerCase().replace(/\.$/, '')
     if (host.length === 0) continue
     if (host.length > 253 || !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(host)) {
-      throw new Error(`Invalid upstream host: ${String(raw).trim()}`)
+      throw new Error('Invalid upstream host')
     }
     hosts.add(host)
   }
@@ -55,9 +63,13 @@ export function resolveConfig(env = process.env) {
   if (!/^[0-9]{1,5}$/.test(portText)) throw new Error('DSH_OPENAI_ROUTE_PROXY_PORT is invalid')
   const port = Number(portText)
   if (port < 1 || port > 65535) throw new Error('DSH_OPENAI_ROUTE_PROXY_PORT is invalid')
+  const upstream = parseUpstream(env.DSH_OPENAI_ROUTE_PROXY_UPSTREAM ?? DEFAULT_UPSTREAM)
+  if (port === upstream.port && ['127.0.0.1', 'localhost', 'localhost.', '0.0.0.0', '::ffff:7f00:1'].includes(upstream.host)) {
+    throw new Error('Upstream must not point to the router listener')
+  }
   return {
     port,
-    upstream: parseUpstream(env.DSH_OPENAI_ROUTE_PROXY_UPSTREAM ?? DEFAULT_UPSTREAM),
+    upstream,
     allowedHosts: parseAllowedHosts(env.DSH_OPENAI_ROUTE_PROXY_HOSTS ?? DEFAULT_HOSTS),
     debug: env.DSH_OPENAI_ROUTE_PROXY_DEBUG === '1',
   }
@@ -108,7 +120,7 @@ function parseTarget(authority) {
 }
 
 function reject(socket, status, reason) {
-  if (socket.destroyed || !socket.writable) return
+  if (socket.destroyed || !socket.writable) return socket.destroy()
   const body = `${status} ${reason}\n`
   socket.end(
     `HTTP/1.1 ${status} ${reason}\r\n`
@@ -116,146 +128,147 @@ function reject(socket, status, reason) {
     + 'Content-Type: text/plain; charset=utf-8\r\n'
     + `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
   )
+  socket.destroySoon()
 }
 
-function pipeTunnel(clientSocket, targetSocket) {
-  const destroyBoth = () => {
-    clientSocket.destroy()
-    targetSocket.destroy()
+function pipeTunnel(client, peer, head, rest, trace) {
+  const started = performance.now()
+  const sent = peer.bytesWritten
+  const received = peer.bytesRead - rest.length
+  let closed = false
+  function finish(side, reason) {
+    if (closed) return
+    closed = true
+    trace(`closed side=${side} reason=${reason} lifetimeMs=${Math.round(performance.now() - started)}`
+      + ` sent=${peer.bytesWritten - sent} received=${peer.bytesRead - received}`)
+    // Stop the other direction too, but flush data already queued on clean EOF.
+    for (const socket of [client, peer]) {
+      if (reason === 'EOF' && socket.writable) socket.destroySoon()
+      else socket.destroy()
+    }
   }
-  clientSocket.on('error', destroyBoth)
-  targetSocket.on('error', destroyBoth)
-  clientSocket.on('close', () => targetSocket.destroy())
-  targetSocket.on('close', () => clientSocket.destroy())
-  targetSocket.pipe(clientSocket)
-  clientSocket.pipe(targetSocket)
+  for (const [socket, side] of [[client, 'client'], [peer, 'peer']]) {
+    socket.setKeepAlive(true, 30_000)
+    socket.on('error', error => finish(side, safeCode(error)))
+    socket.once('end', () => finish(side, 'EOF'))
+    socket.once('close', () => finish(side, 'CLOSE'))
+  }
+  client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+  if (rest.length) client.write(rest)
+  if (head.length) peer.write(head)
+  peer.pipe(client)
+  client.pipe(peer)
 }
 
-function tunnelDirect(target, clientSocket, head, log) {
-  const targetSocket = net.connect({ host: target.host, port: target.port })
-  let settled = false
-  let timer = setTimeout(() => fail(new Error('connect timed out')), HANDSHAKE_TIMEOUT_MS)
+// One budget across both attempts. Nothing from the client is forwarded until
+// handoff, at which point all handshake/retry callbacks are permanently inert.
+function openTunnel(target, upstream, client, head, trace, timeoutMs) {
+  const started = performance.now()
+  const elapsed = () => Math.round(performance.now() - started)
+  let pending, backoff, attempts = 0, done = false
+  const timer = setTimeout(() => fail('DEADLINE'), timeoutMs)
 
-  function onClientError() {
-    if (settled) return
-    settled = true
+  function detach() {
+    done = true
     clearTimeout(timer)
-    targetSocket.destroy()
+    clearTimeout(backoff)
+    for (const event of ['end', 'close', 'error']) client.off(event, cancel)
   }
-
-  function fail(error) {
-    if (settled) return
-    settled = true
-    clearTimeout(timer)
-    targetSocket.removeListener('error', fail)
-    clientSocket.removeListener('error', onClientError)
-    log(`direct ${target.authority} failed: ${error.message}`)
-    targetSocket.destroy()
-    reject(clientSocket, 502, 'Bad Gateway')
+  function cancel() {
+    if (done) return
+    detach()
+    pending?.destroy()
+    client.destroy()
+    trace(`cancelled side=client elapsedMs=${elapsed()}`)
   }
-
-  clientSocket.once('error', onClientError)
-  targetSocket.once('error', fail)
-  targetSocket.once('connect', () => {
-    if (settled) {
-      targetSocket.destroy()
-      return
-    }
-    settled = true
-    clearTimeout(timer)
-    targetSocket.removeListener('error', fail)
-    clientSocket.removeListener('error', onClientError)
-    if (clientSocket.destroyed) {
-      targetSocket.destroy()
-      return
-    }
-    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
-    if (head.length > 0) targetSocket.write(head)
-    pipeTunnel(clientSocket, targetSocket)
-  })
-}
-
-function tunnelUpstream(target, upstream, clientSocket, head, log) {
-  const upstreamSocket = net.connect({ host: upstream.host, port: upstream.port })
-  let settled = false
-  let responseBuffer = Buffer.alloc(0)
-  let timer = setTimeout(() => fail(new Error('CONNECT timed out')), HANDSHAKE_TIMEOUT_MS)
-
-  function onClientError() {
-    if (settled) return
-    settled = true
-    clearTimeout(timer)
-    upstreamSocket.destroy()
+  function fail(code) {
+    if (done) return
+    detach()
+    pending?.destroy()
+    trace(`failed reason=${code} attempts=${attempts} elapsedMs=${elapsed()}`)
+    reject(client, 502, 'Bad Gateway')
   }
-
-  function fail(error) {
-    if (settled) return
-    settled = true
-    clearTimeout(timer)
-    upstreamSocket.removeListener('error', fail)
-    clientSocket.removeListener('error', onClientError)
-    log(`upstream ${upstream.host}:${upstream.port} failed for ${target.authority}: ${error.message}`)
-    upstreamSocket.destroy()
-    reject(clientSocket, 502, 'Bad Gateway')
+  function attempt() {
+    if (done) return
+    if (client.destroyed || !client.writable || client.readableEnded) return cancel()
+    if (elapsed() >= timeoutMs) return fail('DEADLINE')
+    attempts++
+    const { host, port } = upstream ?? target
+    const socket = pending = net.connect({ host, port })
+    let headers = Buffer.alloc(0)
+    const active = () => !done && pending === socket
+    function aborted(code) {
+      if (!active()) return
+      if (client.destroyed || client.readableEnded) return cancel()
+      if (!upstream || attempts !== 1 || head.length || client.readableLength || socket.bytesRead
+          || !TRANSIENT.has(code) || elapsed() + CONNECT_RETRY_MS >= timeoutMs) return fail(code)
+      pending = undefined
+      socket.destroy()
+      trace(`retry reason=${code} elapsedMs=${elapsed()}`)
+      backoff = setTimeout(attempt, CONNECT_RETRY_MS)
+    }
+    function ready(rest) {
+      if (!active()) return
+      if (client.destroyed || !client.writable || client.readableEnded) return cancel()
+      if (elapsed() >= timeoutMs) return fail('DEADLINE')
+      detach()
+      socket.off('data', onData)
+      trace(`established attempts=${attempts} elapsedMs=${elapsed()}`)
+      pipeTunnel(client, socket, head, rest, trace)
+    }
+    function onData(chunk) {
+      if (!active()) return
+      headers = headers.length ? Buffer.concat([headers, chunk]) : chunk
+      const end = headers.indexOf('\r\n\r\n')
+      if ((end < 0 ? headers.length : end + 4) > MAX_UPSTREAM_HEADER_BYTES) return fail('HEADERS_TOO_LARGE')
+      if (end < 0) return
+      const line = headers.toString('latin1', 0, headers.indexOf('\r\n'))
+      const status = /^HTTP\/1\.[01] (\d{3})(?: |$)/.exec(line)?.[1]
+      if (status !== '200') return fail(status ? `HTTP_${status}` : 'INVALID_RESPONSE')
+      const rest = headers.subarray(end + 4)
+      headers = Buffer.alloc(0)
+      ready(rest)
+    }
+    socket.once('error', error => aborted(safeCode(error)))
+    socket.once('end', () => aborted('EARLY_EOF'))
+    socket.once('close', () => aborted('CLOSED'))
+    socket.once('connect', () => {
+      if (!active()) return
+      if (!upstream) return ready(Buffer.alloc(0))
+      trace(`tcp attempt=${attempts} elapsedMs=${elapsed()}`)
+      socket.on('data', onData)
+      socket.write(`CONNECT ${target.authority} HTTP/1.1\r\nHost: ${target.authority}\r\nProxy-Connection: Keep-Alive\r\n\r\n`)
+    })
   }
-
-  const onData = chunk => {
-    if (settled) return
-    responseBuffer = responseBuffer.length === 0 ? chunk : Buffer.concat([responseBuffer, chunk])
-    if (responseBuffer.length > MAX_UPSTREAM_HEADER_BYTES) {
-      fail(new Error('CONNECT response headers too large'))
-      return
-    }
-    const separator = responseBuffer.indexOf('\r\n\r\n')
-    if (separator < 0) return
-    const firstLine = responseBuffer.subarray(0, separator).toString('latin1').split('\r\n', 1)[0]
-    const match = /^HTTP\/1\.[01] ([0-9]{3})(?: |$)/.exec(firstLine)
-    if (match === null || match[1] !== '200') {
-      fail(new Error(`CONNECT returned ${match === null ? 'an invalid response' : match[1]}`))
-      return
-    }
-    settled = true
-    clearTimeout(timer)
-    upstreamSocket.removeListener('data', onData)
-    upstreamSocket.removeListener('error', fail)
-    clientSocket.removeListener('error', onClientError)
-    if (clientSocket.destroyed) {
-      upstreamSocket.destroy()
-      return
-    }
-    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
-    const rest = responseBuffer.subarray(separator + 4)
-    if (rest.length > 0) clientSocket.write(rest)
-    if (head.length > 0) upstreamSocket.write(head)
-    pipeTunnel(clientSocket, upstreamSocket)
-  }
-
-  clientSocket.once('error', onClientError)
-  upstreamSocket.once('error', fail)
-  upstreamSocket.once('connect', () => {
-    if (settled) {
-      upstreamSocket.destroy()
-      return
-    }
-    upstreamSocket.write(
-      `CONNECT ${target.authority} HTTP/1.1\r\n`
-      + `Host: ${target.authority}\r\n`
-      + 'Proxy-Connection: Keep-Alive\r\n\r\n',
-    )
-  })
-  upstreamSocket.on('data', onData)
+  for (const event of ['end', 'close', 'error']) client.once(event, cancel)
+  attempt()
 }
 
 /**
  * Create a local loopback HTTP proxy. CONNECT and plain HTTP requests to allowlisted hostnames go through the
  * upstream HTTP proxy; every other destination connects directly. No requests are logged unless debug is enabled.
  */
-export function createSplitProxy({ upstream, allowedHosts, log = () => {}, debug = false }) {
+export function createSplitProxy({ upstream, allowedHosts, log = () => {}, debug = false, handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS }) {
   if (upstream === undefined || typeof upstream.host !== 'string' || !Number.isInteger(upstream.port)) {
     throw new Error('A valid upstream HTTP proxy is required')
   }
   if (!(allowedHosts instanceof Set)) throw new Error('allowedHosts must be a Set')
   const server = http.createServer()
+  // Node's closeAllConnections excludes sockets upgraded with CONNECT.
+  const clients = new Set()
+  let sequence = 0
+  server.on('connection', socket => {
+    clients.add(socket)
+    socket.once('close', () => clients.delete(socket))
+  })
+  server.shutdown = callback => {
+    server.close(callback)
+    for (const socket of clients) socket.destroy()
+  }
+  const traceFor = (method, viaProxy) => {
+    const prefix = `${method} #${++sequence} ${viaProxy ? 'upstream' : 'direct'}`
+    return message => { if (debug) log(`${prefix} ${message}`) }
+  }
 
   server.on('request', (request, response) => {
     let url
@@ -282,26 +295,38 @@ export function createSplitProxy({ upstream, allowedHosts, log = () => {}, debug
     delete headers['proxy-authorization']
     headers.host = url.host
     const absolute = `${url.protocol}//${url.host}${url.pathname}${url.search}`
-    const outgoing = http.request(useUpstream
-      ? { host: upstream.host, port: upstream.port, method: request.method, path: absolute, headers }
-      : { host, port, method: request.method, path: `${url.pathname}${url.search}`, headers })
+    const trace = traceFor('HTTP', useUpstream)
+    const outgoing = http.request({
+      host: useUpstream ? upstream.host : host,
+      port: useUpstream ? upstream.port : port,
+      method: request.method, path: useUpstream ? absolute : `${url.pathname}${url.search}`, headers,
+      agent: false,
+    })
+    const timer = setTimeout(() => outgoing.destroy(Object.assign(new Error(), { code: 'ETIMEDOUT' })), handshakeTimeoutMs)
+    outgoing.once('socket', socket => {
+      if (!socket.connecting) clearTimeout(timer)
+      else socket.once('connect', () => clearTimeout(timer))
+    })
+    outgoing.once('close', () => clearTimeout(timer))
     outgoing.once('response', incoming => {
+      incoming.on('error', () => response.destroy())
       response.writeHead(incoming.statusCode ?? 502, incoming.headers)
       incoming.pipe(response)
     })
     outgoing.once('error', error => {
-      log(`http ${useUpstream ? 'upstream ' : ''}${host}:${port} failed: ${error.message}`)
+      trace(`failed reason=${safeCode(error)}`)
+      if (response.destroyed) return
       if (!response.headersSent) {
         response.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' })
         response.end('Bad gateway\n')
       } else {
-        response.destroy(error)
+        response.destroy()
       }
     })
     response.on('close', () => {
       if (!response.writableEnded) outgoing.destroy()
     })
-    if (debug) log(`HTTP ${host}:${port} -> ${useUpstream ? `upstream ${upstream.host}:${upstream.port}` : 'direct'}`)
+    trace('started')
     request.pipe(outgoing)
   })
 
@@ -310,20 +335,19 @@ export function createSplitProxy({ upstream, allowedHosts, log = () => {}, debug
     let target
     try {
       target = parseTarget(request.url ?? '')
-    } catch (error) {
-      log(`invalid CONNECT target: ${error.message}`)
+    } catch {
+      if (debug) log('CONNECT invalid target')
       reject(clientSocket, 400, 'Bad Request')
       return
     }
     const useUpstream = allowedHosts.has(target.host)
-    if (debug) log(`CONNECT ${target.authority} -> ${useUpstream ? `upstream ${upstream.host}:${upstream.port}` : 'direct'}`)
-    if (useUpstream) tunnelUpstream(target, upstream, clientSocket, head, log)
-    else tunnelDirect(target, clientSocket, head, log)
+    openTunnel(target, useUpstream ? upstream : undefined, clientSocket, head,
+      traceFor('CONNECT', useUpstream), handshakeTimeoutMs)
   })
 
   server.on('clientError', (error, socket) => {
-    log(`client error: ${error.message}`)
-    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
+    if (debug) log(`client error: ${safeCode(error)}`)
+    reject(socket, 400, 'Bad Request')
   })
 
   return server
@@ -362,21 +386,18 @@ function main() {
   })
   server.on('error', error => {
     if (error.code === 'EADDRINUSE') {
-      log(`port ${config.port} is already in use; another instance may be running`)
+      log('listener address in use; another instance may be running')
       process.exit(0)
     }
-    log(`fatal: ${error.code ?? ''} ${error.message}`.trim())
+    log(`fatal: ${safeCode(error)}`)
     process.exit(1)
   })
   server.listen(config.port, '127.0.0.1', () => {
-    log(
-      `listening on http://127.0.0.1:${config.port}; upstream ${config.upstream.host}:${config.upstream.port};`
-      + ` upstream hosts: ${[...config.allowedHosts].join(', ')}`,
-    )
+    log('listening on loopback')
   })
   const stop = signal => {
     log(`received ${signal}; stopping`)
-    server.close(() => process.exit(0))
+    server.shutdown(() => process.exit(0))
     setTimeout(() => process.exit(0), 2000).unref()
   }
   process.on('SIGINT', () => stop('SIGINT'))
@@ -387,8 +408,8 @@ const entry = process.argv[1] === undefined ? undefined : pathToFileURL(resolve(
 if (entry === import.meta.url) {
   try {
     main()
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error))
+  } catch {
+    console.error('Failed to start proxy; check configuration and log permissions')
     process.exit(1)
   }
 }

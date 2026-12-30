@@ -30,7 +30,9 @@ $env:DSH_OPENAI_ROUTE_PROXY_UPSTREAM = 'http://127.0.0.1:8080'
 
 同样只可在启动环境设置：`DSH_OPENAI_ROUTE_PROXY_PORT` 修改本地监听端口（须同步更新两项代理地址）；`DSH_OPENAI_ROUTE_PROXY_HOSTS` 按逗号分隔的完整域名匹配，默认为 `auth.openai.com,api.openai.com`。其余经过分流器的目标直连。检查 `NO_PROXY` 是否排除了所需域名。上游仅支持无认证的 `http://` 代理。其他本机进程也可连接监听端口。
 
-**排查：** `502` 先查上游和端口。TLS 握手前 `ECONNRESET` 并非额度提示。先对照上游日志和故障转移时间。若需查看分流方向，可在同一 PowerShell 窗口启动 DSH 前执行 `$env:DSH_OPENAI_ROUTE_PROXY_DEBUG = '1'`，不要写入任何 `.env`。日志不包含完整 TLS 过程，分享前请遮盖主机名和端口。
+**排查：** `502` 先查上游和端口。v0.2.0 默认不记录流量。需要调试时，仅在同一 PowerShell 窗口启动 DSH 前执行 `$env:DSH_OPENAI_ROUTE_PROXY_DEBUG = '1'`，不要写入任何 `.env`。日志记录匿名连接编号、路径类别、阶段、耗时、关闭侧和字节数，省略主机名、端口及原始错误，不解密 TLS。
+
+仅当上游 CONNECT 尚未收到响应字节、未转发应用数据且遇到指定瞬时错误时，才允许等待 150 毫秒后重试一次，共用 30 秒时限。不会重放 GPT 请求，不能修复隧道建立后约 5 秒发生的 TLS 重置。
 
 **停用：** 先恢复原代理变量并重启，再禁用或卸载分流器。否则 DSH 可能继续连接无人监听的端口。
 

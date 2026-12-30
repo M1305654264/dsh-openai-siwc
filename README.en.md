@@ -25,6 +25,14 @@ You need DSH `0.4.0-rc.1`, Node.js `>=24.22.3` and a ChatGPT account that allows
 
 ![Select a tool call on the left to inspect arguments, output and duration on the right. Local details are redacted.](docs/images/trajectory.png)
 
+## v0.2.0: network diagnostics and connection handling
+
+See where a connection failed and recover from some early proxy errors without repeating a model request. Sign-in and inference are unchanged. Update the sign-in plugin for diagnostics, and the optional router for automatic upstream comparison and limited retries.
+
+Open **Settings → ChatGPT sign-in → Network diagnostics → Test connection**. No sign-in or debug flag is needed. Run three TLS checks, stop at any time, inspect the TCP, CONNECT and final timings under **Round details**, or export a redacted report. A successful check does not verify quota or long-lived connections.
+
+When the v0.2.0 router runs in the same Host and both proxies use `127.0.0.1`, the check also compares its local upstream. Otherwise it tests only the current path. To test before installation, see the [standalone diagnostics guide](docs/GUIDE.md#english).
+
 ## Proxy setup
 
 > **Correction for earlier instructions:** If DSH fails to start, remove or comment out every `DSH_OPENAI_ROUTE_PROXY_` entry in the user-level `.env` before relaunching. Setting a value to `0` does not help. With the default ports, the only proxy settings needed there are `HTTP_PROXY` and `HTTPS_PROXY`.
@@ -45,3 +53,13 @@ Fully quit and restart DSH before signing in. Keep the proxy running while you u
 This is an independent community plugin, not an official OpenAI or DeepSeek product.
 
 [Troubleshooting and development](docs/GUIDE.md#english) · [Privacy and reporting](SECURITY.md#english) · [MIT license](LICENSE)
+
+## Why can a connection drop after sign-in?
+
+**Reliability depends on the path from your network to OpenAI. With a proxy, what matters is how reliably the chosen node reaches OpenAI from that particular network.**
+
+On campus Wi-Fi, some nodes connected in under a second on one attempt but returned `ECONNRESET` about five seconds into TLS on another, even after CONNECT succeeded. I also saw resets when using the upstream proxy without the router. A reset alone does not identify the failing hop or indicate an expired login or exhausted quota.
+
+After switching to a mobile hotspot, all 18 connections in one short test succeeded. With a stable proxy connection, GPT in DSH felt about as responsive to me as the official ChatGPT desktop app. Try keeping the node fixed and retesting over a hotspot or a reliable home network. This is a personal observation, not a benchmark or guarantee.
+
+The v0.2.0 router retries selected transient errors at most once, before any upstream CONNECT response or forwarded application data. **It never replays a model request after the tunnel opens.** This avoids duplicate inference or tool actions. For the five-second TLS resets described above, check the network and node before removing credentials or signing in again.

@@ -3,6 +3,7 @@ import { createModels } from '@earendil-works/pi-ai/models'
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { createSiwcOAuthLogin, SIWC_OAUTH } from './oauth.js'
+import { createDiagnostics } from './network.js'
 
 const PROVIDER_ID = 'openai'
 const PROVIDER_ENTRY_ID = 'llm-pi-ai'
@@ -409,7 +410,7 @@ function route(ctx, controller, path, method, action) {
           return
         }
         const input = method === 'GET' ? {} : await readJson(request)
-        const value = await action(input)
+        const value = await action(input, response)
         json(response, 200, { ok: true, value })
       } catch (error) {
         json(response, 400, { ok: false, error: { message: safeMessage(error) } })
@@ -423,7 +424,12 @@ export const inject = ['credentials', 'webServer']
 export function apply(ctx) {
   const controller = new SiwcController(ctx)
   ctx.effect(() => {
+    const diagnostics = createDiagnostics(async url => {
+      const { proxyRouteFor } = await import('@deepseek-ai/dsh-http-proxy')
+      return proxyRouteFor(url)
+    })
     const disposers = [
+      route(ctx, controller, 'network', 'POST', (_, response) => diagnostics.sample(response)),
       route(ctx, controller, 'status', 'GET', () => controller.status()),
       route(ctx, controller, 'login', 'POST', () => controller.start()),
       route(ctx, controller, 'answer', 'POST', input => controller.answer(input.id, input.value)),
@@ -433,6 +439,7 @@ export function apply(ctx) {
       route(ctx, controller, 'configure-openai', 'POST', () => controller.configureOpenAI()),
     ]
     return () => {
+      diagnostics.dispose()
       for (const dispose of disposers) dispose()
       controller.dispose()
     }

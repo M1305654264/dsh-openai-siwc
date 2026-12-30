@@ -47,6 +47,20 @@ window.__ModuleLoader__.load({
       keepRegistration: '暂不重置',
       loading: '正在读取状态…',
       retry: '重试',
+      netTitle: '网络诊断', netStart: '测试连接', netAgain: '重新测试', netStop: '停止',
+      netAbout: '手动测试 3 轮 OpenAI TLS 握手，不发送账号或对话，不消耗模型额度。识别到新版分流器时，同时对照本机上游。',
+      netRun: '检测中', netStopped: '已停止', netError: '诊断未完成，请稍后重试。', netBusy: '已有检测正在运行，请稍后重试。',
+      'netRoute.router': '经分流器', 'netRoute.upstream': '本机上游', 'netRoute.proxy': '当前代理', 'netRoute.direct': '直连', 'netRoute.unsupported': '不支持此路径',
+      'netStage.proxy': '代理连接', 'netStage.connect': '代理隧道', 'netStage.tcp': '直连 TCP', 'netStage.tls': 'TLS 握手',
+      netTiming: '耗时从本轮开始累计，超过 3 秒才成功记为慢连接。报告只含路径类别、阶段、结果和耗时。',
+      netPass: '通过', netReset: '重置', netSlow: '慢连接', netDetail: '每轮详情', netExport: '导出脱敏报告',
+      netUnknown: '当前代理不支持匿名诊断或无法读取路由，未尝试改走直连。',
+      netProxy: '先检查本地代理是否运行、端口是否正确，以及上游是否接受连接。',
+      netTls: 'TLS 握手失败。对照上游日志和网络切换时间；这不是套餐额度提示。',
+      netCompare: '本次上游全部通过，分流路径有失败。请再测一轮，核对分流器和上游日志。',
+      netTcp: '检查网络接入与 DNS 解析后重试。', netCert: '证书验证失败。检查系统时间与可信证书，不要关闭校验。',
+      netGood: '本轮握手全部通过。此测试不验证模型权限或长连接。', netDelay: '有握手耗时超过 3 秒。建议在不同网络下复测。',
+      netDownloadError: '导出失败，请检查浏览器下载权限。',
     }
     const en = {
       title: 'ChatGPT sign-in',
@@ -89,6 +103,20 @@ window.__ModuleLoader__.load({
       keepRegistration: 'Keep registration',
       loading: 'Reading status…',
       retry: 'Retry',
+      netTitle: 'Network diagnostics', netStart: 'Test connection', netAgain: 'Test again', netStop: 'Stop',
+      netAbout: 'Run three OpenAI TLS checks without sending account data, chat content or model requests. A detected v0.2 router also tests its local upstream for comparison.',
+      netRun: 'Checking', netStopped: 'Stopped', netError: 'Check incomplete. Please retry.', netBusy: 'Another check is running. Try again shortly.',
+      'netRoute.router': 'Via router', 'netRoute.upstream': 'Local upstream', 'netRoute.proxy': 'Current proxy', 'netRoute.direct': 'Direct', 'netRoute.unsupported': 'Unsupported route',
+      'netStage.proxy': 'Proxy connection', 'netStage.connect': 'Proxy tunnel', 'netStage.tcp': 'Direct TCP', 'netStage.tls': 'TLS handshake',
+      netTiming: 'Times are cumulative. Successful checks over 3 s count as slow. Reports contain only route types, stages, outcomes and timings.',
+      netPass: 'Passed', netReset: 'Resets', netSlow: 'Slow', netDetail: 'Round details', netExport: 'Export redacted report',
+      netUnknown: 'Anonymous checks are unavailable for this route. No direct fallback was attempted.',
+      netProxy: 'Check the local proxy, listener port and upstream availability.',
+      netTls: 'TLS failed. Compare the timing with upstream logs and network changes. This is not a quota warning.',
+      netCompare: 'All upstream checks passed, but the router path had failures. Retest and compare both logs.',
+      netTcp: 'Check network access and DNS, then retry.', netCert: 'Certificate verification failed. Check the clock and trusted certificates; do not disable verification.',
+      netGood: 'All handshakes passed. This does not verify model access or long-lived connections.', netDelay: 'Some handshakes took over three seconds. Compare another network.',
+      netDownloadError: 'Export failed. Check your browser download permissions.',
     }
 
     const CSS = `
@@ -114,6 +142,12 @@ window.__ModuleLoader__.load({
       .osi-notice { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); white-space: pre-wrap; overflow-wrap: anywhere; }
       .osi-error { color: var(--dsw-alias-state-error-primary); }
       .osi-small { font-size: 12px; }
+      .osi-network h3 { margin-top: 0; }
+      .osi-network progress { width: 100%; accent-color: var(--dsw-alias-brand-primary); }
+      .osi-network summary { cursor: pointer; }
+      .osi-net-row { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--dsw-alias-border-l1); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+      .osi-net-row strong { margin-right: auto; }
+      .osi-network summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); }
       @media (max-width: 520px) { .osi-form { flex-direction: column; } .osi-button { min-height: 36px; } }
     `
 
@@ -145,6 +179,98 @@ window.__ModuleLoader__.load({
         case 'error': return t('error')
         default: return status.connected ? t('connected') : t('disconnected')
       }
+    }
+
+    function networkHint(samples) {
+      if (samples.some(s => s.code === 'UNSUPPORTED')) return 'netUnknown'
+      if (samples.some(s => s.code === 'CERTIFICATE')) return 'netCert'
+      const failures = samples.filter(s => s.code !== 'OK')
+      const upstream = samples.filter(s => s.kind === 'upstream')
+      if (failures.length && upstream.length && upstream.every(s => s.code === 'OK')) return 'netCompare'
+      if (failures.some(s => s.phase === 'proxy' || s.phase === 'connect')) return 'netProxy'
+      if (failures.some(s => s.phase === 'tcp')) return 'netTcp'
+      if (failures.length) return 'netTls'
+      return samples.some(s => s.totalMs > 3000) ? 'netDelay' : 'netGood'
+    }
+
+    function NetworkCard({ t }) {
+      const [rounds, setRounds] = useState([])
+      const [state, setState] = useState('')
+      const [downloadError, setDownloadError] = useState(false)
+      const job = useRef(null)
+      useEffect(() => () => { job.current?.abort(); job.current = null }, [])
+      const running = state === 'netRun'
+      const samples = rounds.flat()
+      const measured = samples.some(s => s.code !== 'UNSUPPORTED')
+      const kinds = [...new Set(samples.map(s => s.kind))]
+      const start = async () => {
+        if (job.current) return
+        const controller = job.current = new AbortController()
+        setState('netRun')
+        setRounds([])
+        setDownloadError(false)
+        let next = ''
+        try {
+          for (let i = 0; i < 3; i++) {
+            const reply = await api('network', { method: 'POST', body: '{}', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]) })
+            if (controller.signal.aborted) break
+            if (reply?.busy) { next = 'netBusy'; break }
+            if (!reply?.samples?.length) { next = 'netError'; break }
+            setRounds(previous => [...previous, reply.samples])
+            if (reply.samples[0].code === 'UNSUPPORTED') break
+          }
+        } catch { next = 'netError' }
+        finally {
+          if (job.current === controller) {
+            job.current = null
+            setState(controller.signal.aborted ? 'netStopped' : next)
+          }
+        }
+      }
+      const download = () => {
+        try {
+          const body = JSON.stringify({ version: 1, rounds }, null, 2)
+          const link = document.createElement('a')
+          link.href = URL.createObjectURL(new Blob([body], { type: 'application/json' }))
+          try { link.download = 'siwc-network.json'; link.click(); setDownloadError(false) }
+          finally { setTimeout(() => URL.revokeObjectURL(link.href), 1000) }
+        } catch { setDownloadError(true) }
+      }
+      return h('section', { className: 'osi-card osi-network', 'aria-label': t('netTitle') },
+        h('h3', null, t('netTitle')),
+        h('p', { className: 'osi-small' }, t('netAbout')),
+        h('div', { className: 'osi-actions' },
+          h('button', { type: 'button', className: 'osi-button', onClick: () => running ? job.current?.abort() : void start() },
+            t(running ? 'netStop' : rounds.length ? 'netAgain' : 'netStart')),
+          !running && measured && h('button', { type: 'button', className: 'osi-button', onClick: download }, t('netExport')),
+        ),
+        running && h('progress', { 'aria-label': t('netRun'), max: 3, value: rounds.length || undefined }),
+        h('p', { role: 'status' }, running ? `${t('netRun')} · ${rounds.length}/3` : state ? t(state) : samples.length ? t(networkHint(samples)) : ''),
+        downloadError && h('p', { role: 'alert', className: 'osi-error' }, t('netDownloadError')),
+        ...kinds.filter(kind => kind !== 'unsupported').map(kind => {
+          const rows = samples.filter(s => s.kind === kind)
+          const ok = rows.filter(s => s.code === 'OK')
+          const slow = ok.filter(s => s.totalMs > 3000).length
+          return h('div', { key: kind, className: 'osi-net-row' },
+            h('span', { className: `osi-dot ${!ok.length ? 'error' : ok.length < rows.length || slow ? 'warn' : 'ok'}` }),
+            h('strong', null, t(`netRoute.${kind}`)),
+            h('span', null, `${t('netPass')} ${ok.length}/${rows.length}`),
+            h('span', null, `${t('netReset')} ${rows.filter(s => s.code === 'ECONNRESET').length}`),
+            h('span', null, `${t('netSlow')} ${slow}`),
+          )
+        }),
+        measured && h('p', { className: 'osi-small' }, t('netTiming')),
+        measured && h('details', { className: 'osi-small' },
+          h('summary', null, t('netDetail')),
+          ...rounds.flatMap((round, index) => round.map(s => h('div', { key: `${index}-${s.kind}`, className: 'osi-net-row' },
+            h('strong', null, `${index + 1} · ${t(`netRoute.${s.kind}`)}`),
+            s.tcpMs !== undefined && h('span', null, `TCP ${s.tcpMs} ms`),
+            s.connectMs !== undefined && h('span', null, `CONNECT ${s.connectMs} ms`),
+            h('span', null, `${t(`netStage.${s.phase}`)} · ${s.code}`),
+            h('span', null, `${s.totalMs} ms`),
+          ))),
+        ),
+      )
     }
 
     function SettingsPage({ t }) {
@@ -322,6 +448,7 @@ window.__ModuleLoader__.load({
           }, t('addProvider')),
           connected && h('p', { className: 'osi-small' }, t('signOutHint')),
         ),
+        h(NetworkCard, { t }),
         canResetRegistration && h('div', { className: 'osi-card' },
           h('h3', null, t('resetRegistrationTitle')),
           h('p', { className: 'osi-small' }, t('resetRegistrationHint')),

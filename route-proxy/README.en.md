@@ -30,7 +30,9 @@ $env:DSH_OPENAI_ROUTE_PROXY_UPSTREAM = 'http://127.0.0.1:8080'
 
 Also launch-only: `DSH_OPENAI_ROUTE_PROXY_PORT` changes the local listener port (update both proxy URLs to match). `DSH_OPENAI_ROUTE_PROXY_HOSTS` matches exact comma-separated hostnames, defaulting to `auth.openai.com,api.openai.com`. The router connects directly to other destinations. Check that `NO_PROXY` does not exclude the intended hosts. Only unauthenticated `http://` upstreams are supported. Other local processes can also use the listener.
 
-**Troubleshooting:** For `502`, check the upstream and port. A pre-TLS `ECONNRESET` is not a quota notification. Compare the time with upstream logs and failover events first. To inspect routing decisions, run `$env:DSH_OPENAI_ROUTE_PROXY_DEBUG = '1'` in the same PowerShell window before launching DSH, never in `.env`. This does not trace TLS itself. Redact hostnames and ports before sharing logs.
+**Troubleshooting:** For `502`, check the upstream and port. Traffic logging is off by default. For debugging, run `$env:DSH_OPENAI_ROUTE_PROXY_DEBUG = '1'` in the same PowerShell window before launching DSH, never in `.env`. Version 0.2.0 logs anonymous connection IDs, route types, stages, timings, closing side and byte counts without hostnames, ports, raw errors or TLS interception.
+
+Only selected transient upstream CONNECT errors before any response bytes or forwarded application data qualify for one retry after 150 ms within a shared 30-second deadline. This never replays model requests or repairs TLS resets after tunnel establishment.
 
 **Disable:** Restore prior proxy settings and restart before disabling or uninstalling the router. Otherwise DSH may keep using a port with no listener.
 

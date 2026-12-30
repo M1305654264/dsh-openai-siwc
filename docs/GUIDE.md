@@ -4,6 +4,19 @@
 
 ## 中文
 
+### 不安装插件也能测试
+
+在解压后的项目根目录打开终端，使用 Node.js 运行下列命令。只测试本地 HTTP 代理用第一行；对比分流器与上游用第二行。替换为实际监听端口，二选一。工具不读取 DSH 凭据，不改变代理设置。
+
+```sh
+node tools/diagnose-network.mjs 7890
+node tools/diagnose-network.mjs 17890 7890
+```
+
+每次 3 轮，单条路径每轮限时 8 秒，只验证 `api.openai.com` 的 TLS 证书，不调用模型。退出码：0 全部成功，1 有失败，2 参数有误。`tcpMs`、`connectMs`、`totalMs` 分别是从开始到 TCP 建连、收到 CONNECT 响应及结束的累计毫秒数。`phase` 标记最后阶段，`code` 标记结果。界面诊断遇到带认证信息的代理、HTTPS 代理或无法解析的策略会提示不支持，不会降级直连。
+
+先固定节点，在校园 Wi-Fi、网线、手机热点各跑几次比较。同一轮两条路径都在 `tls` 阶段断开，优先排查共享网络和上游；只有分流路径持续失败，再查分流器。三次握手只是抽样，不能证明故障来源。旧版分流器不支持设置页自动对照，可手动用第二条命令。
+
 ### 配置冲突
 
 插件不会覆盖已有的 OpenAI API Key 或 OAuth 授权。若要更换，请先确认现有凭据的用途，安全备份后在提供商设置中处理。已有 ChatGPT 授权可通过 **删除本地授权** 移除。检查 `OPENAI_API_KEY`，避免后续请求意外改用 API 计费。
@@ -28,6 +41,19 @@
 `client.js` 提供设置页，`index.js` 管理登录状态、凭据和提供商配置，`oauth.js` 处理注册、浏览器回调与换码。提交改动前运行下方[离线检查](#tests)。测试使用模拟授权，不会验证真实套餐或发起模型请求。
 
 ## English
+
+### Test before installation
+
+Open a terminal at the extracted project root. Run the first command for a single local HTTP proxy or the second to compare the router with its local upstream. Substitute the listening ports. The tool neither reads DSH credentials nor changes proxy settings.
+
+```sh
+node tools/diagnose-network.mjs 7890
+node tools/diagnose-network.mjs 17890 7890
+```
+
+Three rounds, eight seconds per path per round. Only the TLS handshake with `api.openai.com` is checked, not inference. Exit codes: 0 all passed, 1 a failure, 2 invalid arguments. `tcpMs`, `connectMs` and `totalMs` measure cumulative time to TCP connection, CONNECT response and completion. `phase` and `code` mark the last stage and outcome. The settings check refuses authenticated proxies, HTTPS proxies and unrecognized policies instead of falling back to direct access.
+
+Keep the node fixed and repeat on Wi-Fi, Ethernet and a hotspot. If both paths repeatedly fail in `tls`, investigate the common network and upstream first. If only the router fails, inspect that path. Three samples cannot establish causality. Older routers do not offer automatic comparison; use the second command instead.
 
 ### Configuration conflicts
 
